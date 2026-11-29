@@ -10,6 +10,21 @@ CardBal submits missing-station reports and station-code corrections from the iO
 
 `GET /api/health` returns service health. API and rendered listing responses use `Cache-Control: no-store`.
 
+## Review export
+
+Reviewers with read access to D1 can use `npm run --silent export:review` to
+export coded submissions. Set `CLOUDFLARE_API_TOKEN` and a persistent
+32-byte hexadecimal `CARDBAL_REPORT_REVIEW_KEY` in the environment from your
+secret store. Keep the same review key across runs so aliases stay stable.
+
+`data_source` is a `reporter-v1-` alias for the submitting installation. It
+groups reports from the same installation and changes when the app's
+installation ID changes. Reports without a valid installation ID use
+`cardbal-report-legacy`. Copy only the source aliases and independently
+verified station facts into the catalog. The export omits installation IDs,
+submission IDs, card hashes, notes, and location pins. Treat the export as
+reviewer material and keep it outside Git.
+
 ## Cloudflare layout
 
 The backend Worker and D1 database run in the **Kitta Labs** Cloudflare account on `cardbal.kitta.co`. A small edge Worker in the `ieb.app` account serves the requested public hostname `cardbal.ieb.app` and forwards requests to the backend. Both Workers use the same `PROXY_TOKEN` secret; the backend rejects requests without it. Keep that secret in Cloudflare, outside Git. The `ieb.app` Worker rate limits submissions before forwarding them. D1 migration files are in [`migrations/`](migrations/).

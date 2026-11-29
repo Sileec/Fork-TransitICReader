@@ -3,8 +3,12 @@
 The authoritative contribution database is
 [iebb/card-stations](https://github.com/iebb/card-stations). Its normalized CSVs
 contain codes, names, lines, coordinates, and real OSM references. Japanese IC
-uses a shared station catalog, T-Union uses city files, Korean cards use company
-or mode files, and U-money uses city files. Korean transport modes are separate.
+uses a shared station catalog, T-Union uses city files, and U-money uses city
+files. Korean rows use `mode-XXXX.csv`, where `XXXX` is the padded decimal mode
+code. Known operators have their own field.
+
+Each catalog row records a `data_source` for review. For accepted station
+reports, use the submitter alias from the [review export](../../services/station-reports/README.md#review-export).
 
 `data/stations/card-stations.lock.json` selects one full Git commit. Update it
 after merging a data contribution, then compile the data and review the bundled

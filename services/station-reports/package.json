@@ -6,6 +6,7 @@
     "build": "node scripts/copy-leaflet.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/*.test.ts",
+    "export:review": "node scripts/export-review.ts",
     "types": "wrangler types -c wrangler.backend.jsonc --env-interface BackendEnv --include-runtime=false src/backend-env.d.ts && wrangler types -c wrangler.edge.jsonc --env-interface EdgeEnv --include-runtime=false src/edge-env.d.ts",
     "dev:backend": "wrangler dev -c wrangler.backend.jsonc --port 8787",
     "dev:edge": "wrangler dev -c wrangler.edge.jsonc --port 8788",

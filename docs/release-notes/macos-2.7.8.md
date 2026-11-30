@@ -3,7 +3,7 @@
 - T-money and EZL histories recognise more bus stops in Seoul, Incheon and Gyeonggi.
 - China T-Union histories show more station names in Chengdu, Hong Kong, Jinan, Nanning, Shenzhen and Wuhan.
 - Lingnan Pass histories recognise additional gates at Chen Clan Academy and Caihong Bridge in Guangzhou.
-- China T-Union adds English station names and map locations for Guangdong intercity rail and for more metro and tram stops, including in Chengdu, Nanjing, Shanghai and Wuhan.
+- China T-Union adds English names and map locations for more metro, tram and intercity stops in Guangdong, Beijing, Chengdu, Nanjing, Shanghai, Wenzhou and Wuhan.
 
 Requires macOS 13 or later and a compatible USB NFC / CCID reader.
 

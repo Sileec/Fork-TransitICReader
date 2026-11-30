@@ -229,6 +229,14 @@ struct SavedCardRecord: Codable, Hashable, Identifiable {
         let trimmed = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !trimmed.isEmpty { return trimmed }
 
+        if let title = Self.localCardTitle(family: cardFamily, fields: resultFields, region: region) { return title }
+        if cardFamily.contains("Union") || cardFamily.hasPrefix("Octopus + ") {
+            for app in applications ?? [] {
+                if let title = Self.localCardTitle(family: app.cardFamily, fields: app.fields, region: app.region) {
+                    return cardFamily.hasPrefix("Octopus + ") ? "Octopus + \(title)" : title
+                }
+            }
+        }
         let brand = ICCardBrand.from(family: cardFamily)
 
         if brand == .ezlink { return "EZLink" }
@@ -257,6 +265,19 @@ struct SavedCardRecord: Codable, Hashable, Identifiable {
         }
 
         return Self.displayBrandName(region ?? cardFamily)
+    }
+
+    private static func localCardTitle(family: String, fields: [SavedCardField], region: String?) -> String? {
+        guard let kind = ChineseLocalProtocol.Kind.from(family: family) else { return nil }
+        switch kind {
+        case .shenzhen: return "深圳通"
+        case .wuhan: return "武汉通"
+        case .beijing: return "北京市政交通一卡通"
+        case .suzhou: return "苏州市民卡"
+        case .lingnan:
+            let names = ChineseLocalProtocol.lingnanIssuers.values.map(\.card)
+            return [fields.first { $0.title == "Brand" }?.value, region].compactMap { $0 }.first(where: names.contains) ?? "岭南通"
+        }
     }
 
     /// Official brand casing for names stored by older scans, and a readable
@@ -443,7 +464,7 @@ struct SavedCardRecord: Codable, Hashable, Identifiable {
         let trimmed = customDisplaySerialNumber?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         raw = !trimmed.isEmpty ? trimmed : (cardNumber ?? identifierValue)
 
-        if technology == "FeliCa" {
+        if technology == "FeliCa" && systemCode != "8005" {
             let formatted = Self.formattedFeliCaSerial(raw, cardFamily: cardFamily)
             return formatted.isEmpty ? raw : formatted
         }

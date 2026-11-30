@@ -97,7 +97,7 @@ data class TransitApplication(
         }
         fun primary(apps: List<TransitApplication>) = apps.firstOrNull { it.isOctopus } ?: apps.firstOrNull { it.isMacauPass } ?: apps.firstOrNull { it.isTUnion } ?: apps.firstOrNull()
         fun family(apps: List<TransitApplication>): String {
-            val mainland = apps.firstOrNull { it.isTUnion || it.isCityUnion } ?: apps.firstOrNull { it.isLingnan }
+            val mainland = apps.firstOrNull { it.isTUnion || it.isCityUnion } ?: apps.firstOrNull { it.isLingnan || it.systemCode == "8005" }
             return if(apps.any{it.isOctopus} && mainland != null) "Octopus + ${mainland.cardFamily}" else primary(apps)?.cardFamily.orEmpty()
         }
         fun balanceSource(apps: List<TransitApplication>) = apps.firstOrNull { it.isOctopus }

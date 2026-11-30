@@ -6,6 +6,7 @@ import ad.neko.cardbal.android.data.DebugLog
 import ad.neko.cardbal.android.data.RawDataField
 import ad.neko.cardbal.android.data.RawDataSection
 import ad.neko.cardbal.android.data.ResultField
+import ad.neko.cardbal.android.data.TransitApplication
 import ad.neko.cardbal.android.data.TransitCardSnapshot
 import ad.neko.cardbal.android.util.hexString
 import ad.neko.cardbal.android.util.formatFeliCaId
@@ -25,14 +26,27 @@ class JapaneseICDecoder internal constructor(private val octopusStore: OctopusMe
             KmtProtocol.read(felica::polling, felica::readWithoutEncryption)?.let { kmt ->
                 return kmtSnapshot(felica, kmt, scannedAt)
             }
+            val shenzhen = felica.protocol.readShenzhenCardNumber()?.let { number ->
+                TransitCardSnapshot(
+                    technology = "FeliCa", cardFamily = "Shenzhen Tong", systemCode = "8005",
+                    identifierLabel = "IDm", identifierValue = formatFeliCaId(felica.idmHex), rawIdentifierValue = felica.idmHex,
+                    realSerialNumber = number, region = "Shenzhen", resultFields = listOf(ResultField("Card Number", number)),
+                    scannedAt = scannedAt,
+                )
+            }
             for (profile in FeliCaProfile.entries) {
+                if (shenzhen != null && profile != FeliCaProfile.Octopus) continue
                 if (!felica.polling(profile.systemCode)) continue
                 // Hanica's balance can only be placed from its whole log, so it is
                 // recognised even when that balance stays unconfirmed.
                 if (profile == FeliCaProfile.Hanica) return hanicaSnapshot(felica, scannedAt)
                 val block = felica.readWithoutEncryption(profile.balanceService, 0) ?: continue
                 DebugLog.log("FeliCa", "System ${profile.systemCode} (${profile.name}) answered polling; balance read")
-                if (profile == FeliCaProfile.Octopus) return OctopusOnlineDecoder.decode(felica, block, scannedAt, octopusStore)
+                if (profile == FeliCaProfile.Octopus) {
+                    val octopus = OctopusOnlineDecoder.decode(felica, block, scannedAt, octopusStore)
+                    if (shenzhen == null) return octopus
+                    return TransitApplication.combine(listOf(octopus, shenzhen))
+                }
                 val parsed = profile.parseBalance(block, scannedAt) ?: continue
                 val systemCodes = felica.requestSystemCodes().ifEmpty { listOf(profile.systemCode) }
                 val issuer = if (profile == FeliCaProfile.JapanTransit) readTransitIssuer(felica) else null
@@ -114,8 +128,8 @@ class JapaneseICDecoder internal constructor(private val octopusStore: OctopusMe
                     scannedAt = scannedAt,
                 )
             }
+            return shenzhen
         }
-        return null
     }
 
     private fun kmtSnapshot(felica: FeliCaTransceiver, card: KmtProtocol.Snapshot, scannedAt: Instant): TransitCardSnapshot {

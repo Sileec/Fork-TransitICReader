@@ -195,6 +195,11 @@ fun CardDetailScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
         ) {
             item { WalletCard(card) }
+            if (card.applications.orEmpty().size > 1) {
+                card.applications?.firstOrNull { it.systemCode == "8005" }?.serialNumber?.let { number ->
+                    item { DetailTextRow("深圳通 · ${tr("Card Number")}", number) }
+                }
+            }
             item {
                 FilledTonalButton(onClick = { showCustomize = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.Palette, contentDescription = null)

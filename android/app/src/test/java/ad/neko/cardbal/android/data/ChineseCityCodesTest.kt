@@ -5,6 +5,22 @@ import org.junit.Test
 import kotlinx.datetime.Instant
 
 class ChineseCityCodesTest {
+    @Test fun localPursesSupplyChineseCardTitles() {
+        val snapshot = TransitCardSnapshot(
+            technology = "ISO7816", cardFamily = "Shenzhen Tong", region = "Shenzhen",
+            identifierLabel = "UID", identifierValue = "TEST", rawIdentifierValue = "TEST",
+        )
+        val card = SavedCardRecord.from(snapshot)
+        assertEquals("深圳通", card.displayTitle)
+        val lingnan = card.copy(cardFamily = "Lingnan Pass", region = "Guangzhou")
+        assertEquals("岭南通", lingnan.displayTitle)
+        assertEquals("广佛通", lingnan.copy(region = "广佛通").displayTitle)
+        assertEquals("羊城通", lingnan.copy(resultFields = listOf(SavedCardField("Brand", "羊城通"))).displayTitle)
+        val combined = card.copy(cardFamily = "City Union", applications = listOf(TransitApplication.from(snapshot)))
+        assertEquals("深圳通", combined.displayTitle)
+        assertEquals("My card", combined.copy(customTitle = "My card").displayTitle)
+    }
+
     @Test fun savedShanghaiCardsResolveTheirCityBeforeGenericBrands() {
         val oldCard = SavedCardRecord.from(TransitCardSnapshot(
             technology = "ISO7816", cardFamily = "City Union", identifierLabel = "UID",

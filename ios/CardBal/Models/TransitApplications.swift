@@ -134,7 +134,7 @@ struct TransitApplication: Codable, Hashable, Identifiable {
     static func family(_ apps: [Self]) -> String {
         guard let primary = primary(in: apps) else { return "Unknown" }
         if apps.contains(where: \.isOctopus),
-           let mainland = apps.first(where: { $0.isTUnion }) ?? apps.first(where: { $0.isCityUnion }) ?? apps.first(where: \.isLingnan) {
+           let mainland = apps.first(where: { $0.isTUnion }) ?? apps.first(where: { $0.isCityUnion }) ?? apps.first(where: { $0.isLingnan || $0.systemCode == "8005" }) {
             return "Octopus + \(mainland.cardFamily)"
         }
         return primary.cardFamily

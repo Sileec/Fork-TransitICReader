@@ -1,5 +1,6 @@
 package ad.neko.cardbal.android.data
 
+import ad.neko.cardbal.android.nfc.ChineseLocalProtocol
 import ad.neko.cardbal.android.nfc.OctopusExchangeRate
 import ad.neko.cardbal.android.nfc.SnapperPlusProtocol
 import kotlinx.datetime.Clock
@@ -237,6 +238,12 @@ data class SavedCardRecord(
         get() {
             val custom = customTitle?.trim().orEmpty()
             if (custom.isNotEmpty()) return custom
+            localCardTitle(cardFamily, resultFields, region)?.let { return it }
+            if (cardFamily.contains("Union") || cardFamily.startsWith("Octopus + ")) {
+                applications.orEmpty().firstNotNullOfOrNull { localCardTitle(it.cardFamily, it.fields, it.region) }?.let {
+                    return if (cardFamily.startsWith("Octopus + ")) "Octopus + $it" else it
+                }
+            }
             if (cardFamily.equals("City Union", ignoreCase = true)) {
                 sequenceOf(
                     applications?.firstOrNull { it.isCityUnion }?.cityCode,
@@ -285,7 +292,7 @@ data class SavedCardRecord(
             val raw = customDisplaySerialNumber?.takeIf { it.isNotBlank() }
                 ?: realSerialNumber
                 ?: identifierValue
-            if (technology == "FeliCa") {
+            if (technology == "FeliCa" && systemCode != "8005") {
                 val formatted = formattedFeliCaSerial(raw)
                 if (formatted.isNotBlank()) return formatted
             }
@@ -309,6 +316,21 @@ data class SavedCardRecord(
     }
 
     companion object {
+        private fun localCardTitle(family: String, fields: List<SavedCardField>, region: String?): String? =
+            when (ChineseLocalProtocol.Kind.from(family)) {
+                ChineseLocalProtocol.Kind.Shenzhen -> "深圳通"
+                ChineseLocalProtocol.Kind.Wuhan -> "武汉通"
+                ChineseLocalProtocol.Kind.Beijing -> "北京市政交通一卡通"
+                ChineseLocalProtocol.Kind.Suzhou -> "苏州市民卡"
+                ChineseLocalProtocol.Kind.Lingnan -> {
+                    val brand = fields.firstOrNull { it.title == "Brand" }?.value
+                    listOfNotNull(brand, region).firstOrNull { candidate ->
+                        ChineseLocalProtocol.lingnanIssuers.values.any { it.first == candidate }
+                    } ?: "岭南通"
+                }
+                null -> null
+            }
+
         fun from(snapshot: TransitCardSnapshot) = SavedCardRecord(
             id = snapshot.storageIdentifier,
             cardFamily = snapshot.cardFamily,

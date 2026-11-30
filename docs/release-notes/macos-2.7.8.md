@@ -1,5 +1,7 @@
 # CardBal 2.7.8 for Mac
 
+- Wallet titles show Chinese card names such as 深圳通, 羊城通 and 岭南通.
+- Read the printed Shenzhen Tong number offline on a 互通行 card.
 - Scan a single-logo Suzhou Citizen Card to see its card number and validity dates. Choose **Read with wallet PIN** to read its protected balance and history.
 
 - T-money and EZL histories recognise more bus stops in Seoul, Incheon and Gyeonggi.

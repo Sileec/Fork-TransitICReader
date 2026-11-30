@@ -46,6 +46,13 @@ internal class FeliCaProtocol(
         }
     }
 
+    fun readShenzhenCardNumber(): String? {
+        if (!polling("8005")) return null
+        val block = readWithoutEncryption("0900", 0) ?: return null
+        val number = JapaneseCardFormats.uint(block, 12, 4, little = true)
+        return number.takeIf { it in 1..999_999_999 }?.toString()?.padStart(9, '0')
+    }
+
     fun readWithoutEncryption(serviceCodeLittleEndianHex: String, blockIndex: Int): ByteArray? {
         if (!selected || blockIndex !in 0..255) return null
         val service = runCatching { serviceCodeLittleEndianHex.hexToBytes() }.getOrNull() ?: return null

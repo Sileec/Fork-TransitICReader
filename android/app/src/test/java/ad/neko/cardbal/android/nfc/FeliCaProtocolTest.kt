@@ -15,6 +15,16 @@ class FeliCaProtocolTest {
     private fun readResponse(idm: ByteArray, data: ByteArray = ByteArray(16) { it.toByte() }) =
         byteArrayOf(29, 7, *idm, 0, 0, 1, *data)
 
+    @Test fun readsShenzhenPrintedNumberFromPublicBlockZero() {
+        val block = "0100000000000000DEADBEEF15CD5B07".hexToBytes()
+        val replies = ArrayDeque(listOf(pollingResponse(otherIdm, "8005"), readResponse(otherIdm, block)))
+        val commands = mutableListOf<ByteArray>()
+        val protocol = FeliCaProtocol(firstIdm) { commands.add(it); replies.removeFirst() }
+        assertEquals("123456789", protocol.readShenzhenCardNumber())
+        assertArrayEquals("060080050100".hexToBytes(), commands.first())
+        assertArrayEquals(byteArrayOf(16, 6, *otherIdm, 1, 9, 0, 1, 0x80.toByte(), 0), commands.last())
+    }
+
     @Test fun secondSystemReadUsesTheIdmReturnedByItsPollingResponse() {
         val commands = mutableListOf<ByteArray>()
         val replies = ArrayDeque(listOf(

@@ -371,6 +371,7 @@ final class NFCTransitReader: NSObject, ObservableObject {
         switch phase {
         case .regular:
             guard readsCompanionProtocol, hasOctopus != hasMainland,
+                  !snapshot.applicationSnapshots.contains(where: { $0.systemCode == "8005" }),
                   !snapshot.applicationSnapshots.contains(where: \.isMacauPass) else {
                 finish(with: snapshot, session: session)
                 return

@@ -51,6 +51,7 @@
 	<key>com.apple.developer.nfc.readersession.felica.systemcodes</key>
 	<array>
 		<string>0003</string>
+		<string>8005</string>
 		<string>FE00</string>
 		<string>90B7</string>
 		<string>86A7</string>

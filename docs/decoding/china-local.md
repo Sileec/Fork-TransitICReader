@@ -133,8 +133,12 @@ Purses are listed separately and never summed.
 
 Trip Reader database import remains limited to its existing City Union/T-Union
 backup layouts. Adding a live NFC reader does not establish a backup schema.
-The legacy FeliCa Shenzhen generation is also outside this reader; Trip
-Reader 1.7.17 reads only ISO-DEP cards, and its 深圳通 is this `PAY.SZT` reader.
+On a physical 互通行 (Shenzhen Tong + Octopus), the ACR122U read FeliCa
+system `8005`, service `0009`, block 0 without authentication. Bytes 12–15
+are the printed nine-digit Shenzhen Tong number as a little-endian unsigned
+integer. CardBal shows that number offline and keeps it separate from the
+Octopus number and HKD balance on system `8008`. The Shenzhen CNY balance
+remains unverified. Trip Reader 1.7.17 handles the ISO-DEP `PAY.SZT` variant.
 
 ## Evidence and validation
 

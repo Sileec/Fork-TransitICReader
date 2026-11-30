@@ -2,15 +2,27 @@ import Foundation
 
 /// Independent implementation of public PBOC wire facts; see docs/decoding/china-local.md.
 enum ChineseLocalProtocol {
+    struct SuzhouPIN {
+        let cardInfo: Data
+        let digits: Data
+
+        init?(cardInfo: Data, pin: String) {
+            guard cardInfo.count == 30, pin.utf8.count == 6, pin.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+            self.cardInfo = cardInfo
+            self.digits = ChineseLocalProtocol.unhex(pin)
+        }
+    }
+    @TaskLocal static var suzhouPIN: SuzhouPIN?
     enum Kind: String, CaseIterable {
         // Specific names before Beijing's generic short ones.
-        case shenzhen, wuhan, lingnan, beijing
+        case shenzhen, wuhan, lingnan, suzhou, beijing
         var aids: [String] {
             switch self {
             case .shenzhen: return ["5041592E535A54"] // PAY.SZT
             case .wuhan: return ["4150312E5748435443"] // AP1.WHCTC
             // The purse is PAY.TICL; PAY.APPY holds the card details (and is tried for the purse when TICL is absent).
             case .lingnan: return [Self.lingnanPurseAID, Self.lingnanInfoAID]
+            case .suzhou: return ["535558494E2E4444463031"]
             case .beijing: return ["4F43", "50424F43"] // OC / PBOC (external readers on iOS)
             }
         }
@@ -20,10 +32,11 @@ enum ChineseLocalProtocol {
             switch self {
             case .shenzhen: return "Shenzhen Tong"; case .wuhan: return "Wuhan Tong"
             case .lingnan: return "Lingnan Pass"; case .beijing: return "Beijing Yikatong"
+            case .suzhou: return "Suzhou Citizen Card"
             }
         }
         var city: String {
-            switch self { case .shenzhen: return "Shenzhen"; case .wuhan: return "Wuhan"; case .lingnan: return "Guangzhou"; case .beijing: return "Beijing" }
+            switch self { case .shenzhen: return "Shenzhen"; case .wuhan: return "Wuhan"; case .lingnan: return "Guangzhou"; case .suzhou: return "Suzhou"; case .beijing: return "Beijing" }
         }
         static func from(family: String) -> Kind? { allCases.first { $0.family.lowercased() == family.lowercased() } }
     }
@@ -48,13 +61,14 @@ enum ChineseLocalProtocol {
     struct File { let sfi: Int; let data: Data }
     struct Record { let number: Int; let data: Data }
     struct Result {
-        let kind: Kind; let aid: String; let selection: Data; let balance: Data; let balanceMinor: Int64
+        let kind: Kind; let aid: String; let selection: Data; let balance: Data?; let balanceMinor: Int64?
         let serial: String?; let issueDate: String?; let expiryDate: String?
         let files: [File]; let records: [Record]
         /// Another application of the card that supplied its details (Lingnan Pass: PAY.APPY).
         var infoAID: String? = nil; var infoSelection: Data? = nil
         /// Lingnan Pass issuer code; `lingnanIssuers` names the known ones.
         var issuer: Int? = nil
+        var balanceAccess: String? = nil
     }
     struct History {
         let date: Date; let amountMinor: Int64?; let type: UInt8; let terminal: String; let counter: Int
@@ -65,10 +79,11 @@ enum ChineseLocalProtocol {
         let value = uint(bytes) & 0x7FFFFFFF
         return value & 0x40000000 == 0 ? value : value - 0x80000000
     }
-    static func history(_ bytes: Data) -> History? {
+    static func history(_ bytes: Data, kind: Kind? = nil) -> History? {
+        let amountOffset = kind == .suzhou ? 6 : 5
         guard bytes.count == 23, let date = bcdDate(Data(bytes.suffix(7))),
-              uint(bytes.subdata(in: 5..<9)) <= Int32.max else { return nil }
-        let type = bytes[9]; let amount = uint(bytes.subdata(in: 5..<9))
+              uint(bytes.subdata(in: amountOffset..<9)) <= Int32.max else { return nil }
+        let type = bytes[9]; let amount = uint(bytes.subdata(in: amountOffset..<9))
         return History(date: date, amountMinor: type == 2 ? amount : [UInt8(6), 9].contains(type) ? -amount : nil,
                        type: type, terminal: hex(bytes.subdata(in: 10..<16)), counter: Int(uint(Data(bytes.prefix(2)))))
     }
@@ -80,16 +95,17 @@ enum ChineseLocalProtocol {
     }
     /// Core NFC can select only the Info.plist AIDs, so built-in reads pass [.shenzhen, .wuhan, .lingnan].
     /// `log` receives the applications tried and their status words (never card data).
-    static func read(kinds: [Kind] = Kind.allCases, log: ((String) -> Void)? = nil,
+    static func read(kinds: [Kind] = Kind.allCases, log: ((String) -> Void)? = nil, suzhouPIN: SuzhouPIN? = nil,
                      exchange: (Data) async throws -> (Data, UInt8, UInt8)) async -> Result? {
-        var status = "no reply"
+        var lastStatus: UInt16?
+        var status: String { lastStatus.map { String(format: "SW %04X", $0) } ?? "no reply" }
         func command(_ request: Data) async -> Data? {
             var current = request; var output = Data(); var corrected = false
             for _ in 0..<16 {
                 let reply: (Data, UInt8, UInt8)
-                do { reply = try await exchange(current) } catch { status = "no reply"; return nil }
+                do { reply = try await exchange(current) } catch { lastStatus = nil; return nil }
                 let (body, sw1, sw2) = reply
-                status = String(format: "SW %02X%02X", sw1, sw2)
+                lastStatus = UInt16(sw1) << 8 | UInt16(sw2)
                 if sw1 == 0x6C, !corrected {
                     current[current.count - 1] = sw2; corrected = true; continue
                 }
@@ -125,13 +141,34 @@ enum ChineseLocalProtocol {
                     continue
                 }
                 var usesPurseDF = false
-                var balance = await command(Data([0x80, 0x5C, 0, 2, 4]))
+                let suzhouInfo = kind == .suzhou ? await command(Data([0, 0xB0, 0x95, 0, 0])) : nil
+                var balanceCommand = Data([0x80, 0x5C, 0, kind == .suzhou ? 1 : 2, 4])
+                var balance = await command(balanceCommand)
+                if kind == .suzhou, lastStatus == 0x6A86 {
+                    balanceCommand[3] = 2
+                    balance = await command(balanceCommand)
+                }
+                var balanceAccess: String?
+                if kind == .suzhou, lastStatus == 0x6982 {
+                    balanceAccess = "Wallet PIN required"
+                    if let suzhouPIN, suzhouInfo == suzhouPIN.cardInfo {
+                        let verification = try? await exchange(Data([0, 0x20, 0, 0, 3]) + suzhouPIN.digits)
+                        switch (verification?.1, verification?.2) {
+                        case (0x90, 0):
+                            balanceAccess = nil
+                            balance = await command(balanceCommand)
+                        case (0x69, 0x83), (0x63, 0xC0): balanceAccess = "Wallet PIN blocked"
+                        default: balanceAccess = "Wallet PIN verification failed"
+                        }
+                    }
+                }
                 if balance == nil, kind == .beijing,
                    await command(Data([0, 0xA4, 0, 0, 2, 0x10, 1, 0])) != nil {
                     usesPurseDF = true
                     balance = await command(Data([0x80, 0x5C, 0, 2, 4]))
                 }
-                guard let balance, let minor = balanceMinor(balance) else {
+                let minor = balance.flatMap(balanceMinor)
+                guard minor != nil || kind == .suzhou else {
                     log?("\(kind.family): SELECT \(name(aid)) SW 9000; GET BALANCE " + (balance == nil ? status : "not a balance (\(balance!.count) bytes)"))
                     continue
                 }
@@ -150,10 +187,14 @@ enum ChineseLocalProtocol {
                     }
                     return nil
                 }
-                let infoSFI = kind == .shenzhen || kind == .lingnan ? 0x15 : kind == .wuhan ? 5 : 4
+                let infoSFI = kind == .beijing ? 4 : kind == .wuhan ? 5 : 0x15
                 var files: [File] = []
                 var info = kind == .lingnan ? lingnanInfo?.info : nil
-                if info == nil { info = await file(infoSFI) }
+                if kind == .suzhou { info = suzhouInfo }
+                else if info == nil { info = await file(infoSFI) }
+                if kind == .suzhou, minor == nil {
+                    guard let info, info.count == 30, info.contains(where: { $0 != 0 && $0 != 0xFF }) else { continue }
+                }
                 if let info { files.append(File(sfi: infoSFI, data: info)) }
                 let serialFile = kind == .wuhan ? await file(10) : nil
                 if let serialFile { files.append(File(sfi: 10, data: serialFile)) }
@@ -162,12 +203,12 @@ enum ChineseLocalProtocol {
                 let metadata = metadata(kind: kind, info: info, serialFile: serialFile, validityFile: validityFile, selection: selection)
                 // A generic short PBOC name alone is not evidence of a Beijing card.
                 if kind == .beijing && (metadata.serial == nil || metadata.issue == nil || metadata.expiry == nil) { continue }
-                _ = await select(aid)
+                if kind != .suzhou { _ = await select(aid) }
                 if usesPurseDF { _ = await command(Data([0, 0xA4, 0, 0, 2, 0x10, 1, 0])) }
                 var records: [Record] = []; var recordP2: UInt8 = 0xC4
                 for number in 1...30 {
                     var payload = await command(Data([0, 0xB2, UInt8(number), recordP2, 23]))
-                    if number == 1, payload == nil {
+                    if number == 1, payload == nil, kind != .suzhou {
                         for path in [Data([0x10, 1, 0, 0x18]), Data([0, 0x18])] {
                             _ = await select(aid)
                             if await command(Data([0, 0xA4, 8, 0, UInt8(path.count)]) + path + Data([0])) != nil {
@@ -184,9 +225,10 @@ enum ChineseLocalProtocol {
                 }
                 log?("\(kind.family): read from \(name(aid)); \(records.count) record(s)"
                      + (metadata.serial == nil ? ", no card number" : "") + (info == nil ? ", no details file" : ""))
-                var result = Result(kind: kind, aid: aid, selection: selection, balance: balance, balanceMinor: minor,
+                var result = Result(kind: kind, aid: aid, selection: selection, balance: minor == nil ? nil : balance, balanceMinor: minor,
                                     serial: metadata.serial, issueDate: metadata.issue, expiryDate: metadata.expiry,
                                     files: files, records: records)
+                result.balanceAccess = balanceAccess
                 if kind == .lingnan, aid != Kind.lingnanInfoAID, let lingnanInfo {
                     result.infoAID = Kind.lingnanInfoAID; result.infoSelection = lingnanInfo.selection
                 }
@@ -208,6 +250,11 @@ enum ChineseLocalProtocol {
         }
         var serial: String?
         switch kind {
+        case .suzhou:
+            if let info, info.count == 30 {
+                let number = info.subdata(in: 10..<20)
+                if validSerial(number), number.allSatisfy({ $0 >> 4 < 10 && $0 & 15 < 10 }) { serial = hex(number) }
+            }
         case .shenzhen:
             if let info, info.count >= 20 {
                 let bytes = info.subdata(in: 16..<20)

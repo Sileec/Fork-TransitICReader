@@ -32,6 +32,7 @@ final class NFCTransitReader: NSObject, ObservableObject {
     private var readingSession: NFCTagReaderSession?
     private var session: NFCTagReaderSession?
     private var scanProgress: ScanProgress?
+    private var pendingSuzhouPIN: ChineseLocalProtocol.SuzhouPIN?
 
     #endif
 
@@ -99,7 +100,7 @@ final class NFCTransitReader: NSObject, ObservableObject {
         #endif
     }
 
-    func startScanning(options: CardPollingOption = [.iso18092, .iso14443, .iso15693]) {
+    func startScanning(options: CardPollingOption = [.iso18092, .iso14443, .iso15693], suzhouPIN: ChineseLocalProtocol.SuzhouPIN? = nil) {
         guard !isScanning else { return }
         #if !APPCLIP
         if usesExternalReader {
@@ -125,7 +126,9 @@ final class NFCTransitReader: NSObject, ObservableObject {
                 }
                 do {
                     let snapshot = try await ScanProgress.$current.withValue(progress) {
-                        try await self.externalReader.scan(readerName: self.selectedExternalReaderName, options: options)
+                        try await ChineseLocalProtocol.$suzhouPIN.withValue(suzhouPIN) {
+                            try await self.externalReader.scan(readerName: self.selectedExternalReaderName, options: options)
+                        }
                     }
                     try Task.checkCancellation()
                     guard self.externalScanID == scanID else { return }
@@ -152,6 +155,7 @@ final class NFCTransitReader: NSObject, ObservableObject {
         if options.contains(.iso18092) { nativeOptions.insert(.iso18092) }
         if options.contains(.iso14443) { nativeOptions.insert(.iso14443) }
         if options.contains(.iso15693) { nativeOptions.insert(.iso15693) }
+        pendingSuzhouPIN = suzhouPIN
         startInternalScanning(options: nativeOptions)
         #else
         updateStatus(ExternalReaderError.noReader.localizedDescription, kind: .error)
@@ -222,6 +226,7 @@ final class NFCTransitReader: NSObject, ObservableObject {
 
     private func beginScanning(options: NFCTagReaderSession.PollingOption) {
         guard isNFCAvailable else {
+            pendingSuzhouPIN = nil
             DebugLog.shared.log("Scan", "Scan not started: NFC reading is not available")
             updateStatus("NFC reading is not available.", kind: .error)
             return
@@ -306,6 +311,7 @@ final class NFCTransitReader: NSObject, ObservableObject {
     }
 
     private func resetScan() {
+        pendingSuzhouPIN = nil
         endProgress()
         secondSideTimeout?.cancel()
         secondSideTimeout = nil
@@ -462,6 +468,8 @@ extension NFCTransitReader: NFCTagReaderSessionDelegate {
                 return
             }
             self.readingSession = session
+            let suzhouPIN = self.pendingSuzhouPIN
+            self.pendingSuzhouPIN = nil
             defer {
                 if self.readingSession === session { self.readingSession = nil }
             }
@@ -515,7 +523,9 @@ extension NFCTransitReader: NFCTagReaderSessionDelegate {
                     do {
                         snapshot = try await CardReadPolicy.$localOnly.withValue(self.localOnly) {
                             try await ScanProgress.$current.withValue(progress) {
-                                try await decoder.decode(tag: cardTag, scannedAt: Date())
+                                try await ChineseLocalProtocol.$suzhouPIN.withValue(suzhouPIN) {
+                                    try await decoder.decode(tag: cardTag, scannedAt: Date())
+                                }
                             }
                         }
                         guard self.session === session else { return }

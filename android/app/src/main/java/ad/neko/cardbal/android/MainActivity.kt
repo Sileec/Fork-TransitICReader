@@ -56,6 +56,12 @@ import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -270,6 +276,11 @@ private fun CardBalApp(
                     status = status,
                     isScanning = isScanning,
                     onScan = { reader.start(activity) },
+                    pinCardInfo = latestSnapshot?.takeIf { snapshot ->
+                        snapshot.cardFamily == "Suzhou Citizen Card" &&
+                            snapshot.resultFields.any { it.title == "Balance" && it.value in setOf("Wallet PIN required", "Wallet PIN verification failed") }
+                    }?.rawSections?.firstOrNull { it.title == "SFI 15" }?.fields?.firstOrNull { it.title == "Payload" }?.value,
+                    onScanWithPIN = { info, pin -> reader.readSuzhouWithPIN(activity, info, pin) },
                     onOpenCard = { selectedCardId = it.id },
                 )
                 Tab.Cards -> CardsScreen(cards = cards, onOpenCard = { selectedCardId = it.id })
@@ -286,6 +297,8 @@ private fun ScanScreen(
     status: String,
     isScanning: Boolean,
     onScan: () -> Unit,
+    pinCardInfo: String?,
+    onScanWithPIN: (String, String) -> Unit,
     onOpenCard: (SavedCardRecord) -> Unit,
 ) {
     LazyColumn(
@@ -305,12 +318,41 @@ private fun ScanScreen(
             )
         }
         if (latestCard != null) {
+            if (pinCardInfo != null) {
+                item(key = pinCardInfo) { SuzhouPINButton { pin -> onScanWithPIN(pinCardInfo, pin) } }
+            }
             item {
                 ElevatedCard(shape = MaterialTheme.shapes.large) {
                     CardDetails(latestCard, modifier = Modifier.padding(18.dp))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SuzhouPINButton(scan: (String) -> Unit) {
+    var showing by remember { mutableStateOf(false) }
+    TextButton(onClick = { showing = true }) { Text(tr("Read with wallet PIN")) }
+    if (showing) {
+        var pin by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showing = false },
+            title = { Text(tr("Read with wallet PIN")) },
+            text = {
+                Column {
+                    Text(tr("Enter your six-digit wallet PIN and scan the same card. An incorrect PIN can use a remaining attempt."))
+                    OutlinedTextField(
+                        value = pin, onValueChange = { if (it.length <= 6 && it.all { digit -> digit in '0'..'9' }) pin = it },
+                        label = { Text(tr("Wallet PIN")) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+            },
+            confirmButton = { TextButton(enabled = pin.length == 6, onClick = { scan(pin); showing = false }) { Text(tr("Scan")) } },
+            dismissButton = { TextButton(onClick = { showing = false }) { Text(tr("Cancel")) } },
+        )
     }
 }
 

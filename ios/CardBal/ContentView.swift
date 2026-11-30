@@ -520,6 +520,17 @@ struct ScanHomeView: View {
                 BalanceRows(balance: balance, dual: DualCurrencyBalance(applications: snapshot.applications),
                             scopeNote: SavedCardRecord.balanceScopeNote(snapshot.balanceDetail))
             }
+            if snapshot.cardFamily == "Suzhou Citizen Card",
+               snapshot.resultFields.contains(where: { $0.title == "Balance" && ["Wallet PIN required", "Wallet PIN verification failed"].contains($0.value) }),
+               let info = snapshot.rawSections.first(where: { $0.title == "SFI 15" })?.fields.first(where: { $0.title == "Payload" })?.value {
+                SuzhouPINButton { pin in
+                    if let access = ChineseLocalProtocol.SuzhouPIN(cardInfo: Data(hexString: info), pin: pin) {
+                        reader.startScanning(options: [.iso14443], suzhouPIN: access)
+                    }
+                }
+                .id(snapshot.id)
+                .disabled(reader.isScanning)
+            }
             KeyValueRow(title: "Scanned", value: KSX6924DateFormatting.formatRawDateForDisplay(snapshot.scannedAt))
 
             // Physical SN link/edit logic
@@ -1889,6 +1900,27 @@ private struct RawDataSectionList: View {
 }
 
 /// Empty-state call to action on the Scan tab.
+private struct SuzhouPINButton: View {
+    let scan: (String) -> Void
+    @State private var showing = false
+    @State private var pin = ""
+
+    var body: some View {
+        Button("Read with wallet PIN") { showing = true }
+            .alert("Read with wallet PIN", isPresented: $showing) {
+                SecureField("Wallet PIN", text: $pin).keyboardType(.numberPad)
+                Button("Cancel", role: .cancel) { pin = "" }
+                Button("Scan") {
+                    scan(pin)
+                    pin = ""
+                }
+                .disabled(pin.utf8.count != 6 || !pin.utf8.allSatisfy { (48...57).contains($0) })
+            } message: {
+                Text("Enter your six-digit wallet PIN and scan the same card. An incorrect PIN can use a remaining attempt.")
+            }
+    }
+}
+
 struct ScanPromptView: View {
     var isExternal = false
     var isReady = true

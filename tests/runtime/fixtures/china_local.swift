@@ -39,6 +39,45 @@
         do { _ = try await ChineseLocalDecoder.decode(tag: .iso7816(card), scannedAt: Date()); preconditionFailure("ID-only China read accepted") }
         catch NFCTestError.unsupportedCard { }
     }
+    let suzhou = "535558494E2E4444463031"
+    let info = Data(hexString: "000000000000000000000001234567890123456720240101203012310000")
+    let locked = NFCISO7816Tag()
+    locked.available = [suzhou]
+    locked.binaryFiles = [suzhou: [0x15: info]]
+    locked.failBalances = true
+    let snapshot = try await ChineseLocalDecoder.decode(tag: .iso7816(locked), scannedAt: Date())
+    check(snapshot.cardFamily == "Suzhou Citizen Card" && snapshot.realSerialNumber == "00012345678901234567"
+          && snapshot.balanceText == nil && snapshot.applications?.first?.balanceText == nil, "Protected Suzhou purse")
+    check(snapshot.resultFields.contains { $0.title == "Expiry Date" && $0.value == "2030-12-31" }, "Suzhou expiry")
+    let suzhouFare = Data(hexString: "0123000000FF0000FA0601020304050620260715083041")
+    let transaction = ChineseLocalDecoder.decodeRecord(data: suzhouFare, family: "Suzhou Citizen Card")
+    check(transaction?.amount == Decimal(string: "-2.50"), "Suzhou uses three amount bytes")
+    check(locked.commands.allSatisfy { [UInt8(0xA4), 0xB0, 0xB2, 0x5C].contains($0.instructionCode) }, "Unexpected Suzhou command")
+    locked.binaryFiles = [:]
+    do { _ = try await ChineseLocalDecoder.decode(tag: .iso7816(locked), scannedAt: Date()); preconditionFailure("Accepted Suzhou selection alone") }
+    catch NFCTestError.unsupportedCard { }
+    for (status, sameCard) in [(UInt16(0x9000), true), (0x63C2, true), (0x6983, true), (0x6C03, true), (0x9000, false)] {
+        var attempts = 0
+        var authenticated = false
+        let access = ChineseLocalProtocol.SuzhouPIN(cardInfo: sameCard ? info : Data(repeating: 2, count: 30), pin: "017284")!
+        let purse = await ChineseLocalProtocol.read(kinds: [.suzhou], suzhouPIN: access) { command in
+            switch command[1] {
+            case 0xA4: authenticated = false; return (Data(), 0x90, 0)
+            case 0xB0: return (info, 0x90, 0)
+            case 0x5C: return authenticated ? (Data([0, 0, 1, 244]), 0x90, 0) : (Data(), 0x69, 0x82)
+            case 0x20:
+                attempts += 1
+                check(command.hexString == "0020000003017284", "Suzhou PIN encoding")
+                authenticated = status == 0x9000
+                return (Data(), UInt8(status >> 8), UInt8(truncatingIfNeeded: status))
+            case 0xB2 where authenticated && command[2] == 1: return (suzhouFare, 0x90, 0)
+            default: return (Data(), 0x6A, 0x83)
+            }
+        }
+        check(attempts == (sameCard ? 1 : 0) && purse?.records.count == (authenticated ? 1 : 0), "Verify only the requested card once")
+        check(purse?.balanceMinor == (authenticated ? 500 : nil), "Suzhou verified balance")
+        if status == 0x6983 { check(purse?.balanceAccess == "Wallet PIN blocked", "Blocked PIN status") }
+    }
     // Follow both ISO response procedures and keep commands strictly read-only.
     var correction = false; var continuation = false
     let shenzhen = (fixture["cards"] as! [[String: Any]])[0]
@@ -144,7 +183,7 @@
     let kept = await ChineseLocalDecoder.addingLocalApplication(to: primary, tag: .iso7816(cityUnion))
     check(kept.applications == primary.applications && kept.balanceText == primary.balanceText
           && kept.selectedAID == cu && kept.resultFields.map(\.title) == primary.resultFields.map(\.title), "Local reader changed a City Union result")
-    check(Array(cityUnion.selectedAIDs.dropFirst(readCount)) == ["5041592E535A54", "4150312E5748435443", "5041592E41505059", "5041592E5449434C"],
+    check(Array(cityUnion.selectedAIDs.dropFirst(readCount)) == ["5041592E535A54", "4150312E5748435443", "5041592E41505059", "5041592E5449434C", "535558494E2E4444463031"],
           "Unexpected local SELECTs on Core NFC")
 
     // (b) Shenzhen Tong beside City Union and T-Union: all three views, T-Union stays primary.

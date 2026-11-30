@@ -8,7 +8,7 @@ reference. Release notes are publishing inputs under `release-notes/`.
 
 - [Reader coverage, decoded fields and platform limits](decoding/capabilities.md)
 - [Decoder pipeline and card formats](decoding/cards.md)
-- [Local Shenzhen, Wuhan, Lingnan Pass and Beijing purses](decoding/china-local.md)
+- [Local Shenzhen, Wuhan, Lingnan Pass, Suzhou and Beijing purses](decoding/china-local.md)
 - [Shanghai City Union, T-Union and Octopus companion scans](decoding/shanghai.md)
 - [Payment and gate-history correlation](decoding/journey-correlation.md)
 - [Tianfu Tong CPU cards](decoding/tianfutong.md)

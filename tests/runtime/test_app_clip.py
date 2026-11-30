@@ -91,6 +91,10 @@ import Foundation
         harness = r'''
 import Foundation
 struct Snapshot { let cardFamily: String }
+enum ChineseLocalProtocol {
+    struct SuzhouPIN {}
+    @TaskLocal static var suzhouPIN: SuzhouPIN?
+}
 struct CardPollingOption: OptionSet {
     let rawValue: Int
     static let iso18092 = Self(rawValue: 1), iso14443 = Self(rawValue: 2), iso15693 = Self(rawValue: 4)

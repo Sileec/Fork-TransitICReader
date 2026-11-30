@@ -1,18 +1,20 @@
-# Local Shenzhen, Wuhan, Lingnan Pass and Beijing purses
+# Local Shenzhen, Wuhan, Lingnan Pass, Suzhou and Beijing purses
 
 Both platforms read these distinct local
-applications, not aliases for China T-Union or City Union. Identification alone
-does not qualify: each reader requires a successful, four-byte balance response.
-No physical cards have been tested.
+applications independently of China T-Union and City Union. Shenzhen, Wuhan,
+Lingnan and Beijing require a four-byte balance. A Suzhou card can also be
+saved from its public information file when the purse is protected.
 
 | Layout | Application name | Metadata | History |
 | --- | --- | --- | --- |
 | Newer Shenzhen Tong | `PAY.SZT`, `5041592E535A54` | SFI `15`; serial bytes 16-19, little endian, with digit-sum check digit; issue/expiry bytes 20-23/24-27. FCI tag `8C` is the metadata fallback. SFI `1A` bytes 4-7, when readable, replace the expiry. | SFI `18` |
 | Wuhan Tong | `AP1.WHCTC`, `4150312E5748435443` | SFI `0A` bytes 0-4 serial; SFI `05` bytes 20-23 issue, 16-19 expiry. | SFI `18` |
+| Suzhou Citizen Card (苏州市民卡, 单标) | `SUXIN.DDF01`, `535558494E2E4444463031` | SFI `15` (30 bytes), BCD card number at 10–19, issue and expiry at 20–23 and 24–27 | SFI `18` when readable |
 | Lingnan Pass (岭南通 / 羊城通 CPU) | `PAY.TICL`, `5041592E5449434C` (purse); `PAY.APPY`, `5041592E41505059` (details) | `PAY.APPY` SFI `15`, else its FCI tag `9F0C`: bytes 11-15 card number (hex), 27-30 expiry, 49 issuer. No issue date. | SFI `18` of `PAY.TICL` |
 | Legacy Beijing Yikatong | `OC`, `4F43`, or `PBOC`, `50424F43` | SFI `04`, at least 32 bytes; bytes 0-7 serial, 24-27 issue, 28-31 expiry. All three are required to corroborate the otherwise generic short name. | SFI `18` |
 
-All use GET BALANCE `80 5C 00 02 04`. The public reference interprets
+Suzhou uses GET BALANCE `80 5C 00 01 04`, with the `02` variant tried when
+the card rejects the parameter (`6A86`). The other purses use `80 5C 00 02 04`. The public reference interprets
 bit 31 as a flag and bits 30-0 as a signed integer of CNY cents. This preserves
 both flag-set positive balances and overdrafts. `FFFFFFFF`, failed statuses and
 wrong-length replies remain unavailable; they never become zero. This rule is
@@ -22,13 +24,13 @@ The reader first tries SFI addressing, then paths `1001/00xx` and `00xx`.
 Beijing and Wuhan metadata can fall back to the master file. Beijing also tries
 the `1001` purse DF when balance is unavailable in the named application.
 History can fall back to the `0018` file path. Response handling follows bounded
-`6Cxx` length correction and `61xx` GET RESPONSE continuations. Every command
-is SELECT, READ BINARY, READ RECORD, GET BALANCE or GET RESPONSE.
+`6Cxx` length correction and `61xx` GET RESPONSE continuations. Ordinary scans
+use SELECT, READ BINARY, READ RECORD, GET BALANCE and GET RESPONSE.
 
 Each 23-byte ledger record preserves its original application, SFI and slot:
 
 - Bytes 0-1: purchase counter.
-- Bytes 5-8: unsigned amount in CNY cents.
+- Bytes 5-8: unsigned amount in CNY cents (Suzhou uses bytes 6–8).
 - Byte 9: type `02` top-up, `06` purchase, `09` compound purchase.
 - Bytes 10-15: terminal identifier.
 - Bytes 16-22: BCD `yyyyMMddHHmmss`, in `Asia/Shanghai`.
@@ -118,10 +120,8 @@ advertised as built-in iPhone NFC support. Beijing T-Union products continue
 through the existing T-Union application. Adding a made-up padded Beijing AID
 would not resolve discovery.
 
-Built-in iPhone reads therefore try only `PAY.SZT`, `AP1.WHCTC`, `PAY.APPY`
-and `PAY.TICL` (`ISO7816Card.selectsUnlistedApplications` is false); external
-readers also try Beijing's names. `PAY.APPY` and `PAY.TICL` are listed last in
-Info.plist so other cards retain their initial AID priority.
+Built-in iPhone reads try `PAY.SZT`, `AP1.WHCTC`, `PAY.APPY`, `PAY.TICL`
+and `SUXIN.DDF01`. External readers also try Beijing's names.
 On every platform the local reader runs after the City Union / T-Union
 reader. When a
 card has both, the local application is read after City Union / T-Union
@@ -137,6 +137,17 @@ The legacy FeliCa Shenzhen generation is also outside this reader; Trip
 Reader 1.7.17 reads only ISO-DEP cards, and its 深圳通 is this `PAY.SZT` reader.
 
 ## Evidence and validation
+
+A physical single-logo Suzhou Citizen Card on an ACR122U accepted
+`SUXIN.DDF01` and returned its 30-byte information file. Both balance variants
+and the first SFI `18` record returned `6982`. CardBal reads public information
+on an ordinary scan. **Read with wallet PIN** requests a fresh scan of the
+same card. When `SUXIN.DDF01` selects, its public information file matches the previous scan, and GET BALANCE returns
+`6982`, CardBal submits the entered six digits as three BCD bytes to VERIFY.
+It sends VERIFY once. A successful reply allows it to read the balance and
+ledger in the same selection. The app does not save or log the PIN.
+The Suzhou information and ledger offsets follow
+[TU-Reader's Suzhou format description](https://github.com/HaoTian22/TU-Reader/blob/323371b3ee51dcae929629e848251a054ebe039c/TECHNICAL.md).
 
 The implementation is independently written from public protocol facts. No
 reference-project code, keys, card captures, artwork or station tables were

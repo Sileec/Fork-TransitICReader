@@ -989,6 +989,13 @@
 "Octopus" = "オクトパス";
 "Octopus + %@" = "オクトパス + %@";
 "Lingnan Pass" = "嶺南通";
+"Suzhou Citizen Card" = "蘇州市民カード";
+"Read with wallet PIN" = "電子マネーの暗証番号で読み取る";
+"Wallet PIN" = "電子マネーの暗証番号";
+"Wallet PIN required" = "電子マネーの暗証番号が必要です";
+"Wallet PIN blocked" = "暗証番号がロックされています";
+"Wallet PIN verification failed" = "暗証番号を確認できませんでした";
+"Enter your six-digit wallet PIN and scan the same card. An incorrect PIN can use a remaining attempt." = "電子マネーの暗証番号（6桁）を入力し、同じカードをもう一度読み取ってください。番号を間違えると、入力できる残り回数が減ることがあります。";
 "Guangzhou" = "広州";
 "SFI 4 bytes 10–13" = "SFI 4 のバイト 10–13";
 "SFI 4 transaction with its original optional SFI 3 companion; operator IDs are not station codes." = "SFI 4 取引と、存在する場合は元の SFI 3 補助記録。事業者 ID は駅コードではありません。";

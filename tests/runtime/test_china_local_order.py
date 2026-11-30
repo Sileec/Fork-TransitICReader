@@ -62,7 +62,7 @@ class ChinaLocalOrderTests(unittest.TestCase):
         decoder = (IOS / "Decoders/ChineseLocalDecoder.swift").read_text()
         # The local purse is added beside City Union / T-Union and beside Macau Pass (Macau stays primary).
         self.assertIn("contains(where: { $0.isCityUnion || $0.isTUnion || $0.isMacauPass })", decoder)
-        self.assertIn("iso.selectsUnlistedApplications ? ChineseLocalProtocol.Kind.allCases : [.shenzhen, .wuhan, .lingnan]", decoder)
+        self.assertIn("iso.selectsUnlistedApplications ? ChineseLocalProtocol.Kind.allCases : [.shenzhen, .wuhan, .lingnan, .suzhou]", decoder)
         self.assertIn("ChineseLocalProtocol.read(kinds: kinds,", decoder)
         protocol = (IOS / "Profiles/ChineseLocalProtocol.swift").read_text()
         self.assertIn("static func read(kinds: [Kind] = Kind.allCases,", protocol)
@@ -74,7 +74,7 @@ class ChinaLocalOrderTests(unittest.TestCase):
         self.assertIn("<string>5041592E535A54</string>", identifiers)
         self.assertIn("<string>4150312E5748435443</string>", identifiers)
         # Lingnan Pass (PAY.APPY, PAY.TICL), after every earlier name so no card's initial AID changes.
-        self.assertTrue(identifiers.rstrip().endswith("<string>5041592E41505059</string>\n\t\t<string>5041592E5449434C</string>"))
+        self.assertTrue(identifiers.rstrip().endswith("<string>5041592E41505059</string>\n\t\t<string>5041592E5449434C</string>\n\t\t<string>535558494E2E4444463031</string>"))
         self.assertNotIn("<string>4F43</string>", identifiers)
         self.assertNotIn("<string>50424F43</string>", identifiers)
 
@@ -85,7 +85,7 @@ class ChinaLocalOrderTests(unittest.TestCase):
         self.assertIn("iso7816SelectIdentifiers: [CityUnionDecoder.applicationAID, TUnionDecoder.applicationAID] + ChineseLocalProtocol.Kind.lingnan.aids", reader)
         self.assertIn("$0.isTUnion || $0.isCityUnion || $0.isLingnan", reader)
         protocol = (IOS / "Profiles/ChineseLocalProtocol.swift").read_text()
-        self.assertIn("case shenzhen, wuhan, lingnan, beijing", protocol)
+        self.assertIn("case shenzhen, wuhan, lingnan, suzhou, beijing", protocol)
         android = (ANDROID / "CardBalNfcReader.kt").read_text()
         self.assertIn("it.isTUnion || it.isCityUnion || it.isLingnan", android)
         # The CN¥ side of an Octopus card is still T-Union / City Union only.

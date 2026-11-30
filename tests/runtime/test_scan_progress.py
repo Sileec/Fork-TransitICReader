@@ -58,10 +58,10 @@ func settle(_ milliseconds: UInt64) async throws { try await Task.sleep(nanoseco
 class ScanProgressTests(unittest.TestCase):
     def test_reader_binds_progress_and_ends_with_card_read(self):
         reader = (ROOT / "ios/CardBal/NFC/NFCTransitReader.swift").read_text()
-        self.assertIn("ScanProgress.$current.withValue(progress) {\n"
-                      "                                try await decoder.decode(tag: cardTag, scannedAt: Date())", reader)
-        self.assertIn("ScanProgress.$current.withValue(progress) {\n"
-                      "                        try await self.externalReader.scan(", reader)
+        for operation in ("decoder.decode(tag: cardTag, scannedAt: Date())", "self.externalReader.scan("):
+            self.assertRegex(reader, r"ScanProgress\.\$current\.withValue\(progress\) \{\s*"
+                             r"try await ChineseLocalProtocol\.\$suzhouPIN\.withValue\(suzhouPIN\) \{\s*"
+                             r"try await " + re.escape(operation))
         self.assertIn("progress.report(.finishing)\n                    self.accept(snapshot, session: session)", reader)
         done = "session.alertMessage = Localizer.localize(ScanStep.done.message)\n"
         self.assertEqual(2, reader.count(done))

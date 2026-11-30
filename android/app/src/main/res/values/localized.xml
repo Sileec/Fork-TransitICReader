@@ -303,6 +303,7 @@
     <string name="text_72755d6de33db86f" formatted="false">"Encryption Algorithm"</string>
     <string name="text_b1465a137408339d" formatted="false">"End of line"</string>
     <string name="text_bc927de639954a3f" formatted="false">"Enquiry Status"</string>
+    <string name="text_adfb9cb8e5470873" formatted="false">"Enter your six-digit wallet PIN and scan the same card. An incorrect PIN can use a remaining attempt."</string>
     <string name="text_2649e082d9a2ba37" formatted="false">"Entry"</string>
     <string name="text_0ff9decbdf045e5a" formatted="false">"Entry Code"</string>
     <string name="text_3c26e3d5df93be97" formatted="false">"Entry Fare Adjustment"</string>
@@ -665,6 +666,7 @@
     <string name="text_0ee313e005e4b268" formatted="false">"Read Using"</string>
     <string name="text_ecf5eec3c477a785" formatted="false">"Read successful: "</string>
     <string name="text_e09f1c8a3cd1b466" formatted="false">"Read successful: %@"</string>
+    <string name="text_e97422011854ef2b" formatted="false">"Read with wallet PIN"</string>
     <string name="text_e069881c717c942e" formatted="false">"Readable Block Count"</string>
     <string name="text_d8554253f56d58e8" formatted="false">"Reader"</string>
     <string name="text_ffe0563a92ebf8ea" formatted="false">"Reader command failed (%02X)."</string>
@@ -841,6 +843,7 @@
     <string name="text_9c7c53e80a4e74d5" formatted="false">"Sunrise"</string>
     <string name="text_be91940b79f46910" formatted="false">"Support"</string>
     <string name="text_74d37d0f103c98db" formatted="false">"Supported Cards"</string>
+    <string name="text_c6d4550e0798fbcb" formatted="false">"Suzhou Citizen Card"</string>
     <string name="text_6e76482a798809e2" formatted="false">"Symbol Color"</string>
     <string name="text_6725e7bbcd28f3a8" formatted="false">"System"</string>
     <string name="text_28aea8ec6a8da60a" formatted="false">"System Code"</string>
@@ -990,6 +993,10 @@
     <string name="text_2b133418c95162b5" formatted="false">"WAON Number"</string>
     <string name="text_c2aff412729ed929" formatted="false">"WAON history comes from service 680B. Each record is two 16-byte blocks; bytes 18-28 are MSB-first packed fields."</string>
     <string name="text_4e639786fed4f2e3" formatted="false">"WAON history record layout for service `680B` (`0B68` little-endian on card I/O). Bytes `0-12` are the terminal number, `13-14` are the record number, byte `17` is the transaction type, and bytes `18-28` contain MSB-first packed date, balance, usage amount, and charge amount fields."</string>
+    <string name="text_7d5f4f0e17274ad1" formatted="false">"Wallet PIN"</string>
+    <string name="text_05ce7ac4b7c4277d" formatted="false">"Wallet PIN blocked"</string>
+    <string name="text_0c5b0c331be9449c" formatted="false">"Wallet PIN required"</string>
+    <string name="text_ce087c80a7d0abe9" formatted="false">"Wallet PIN verification failed"</string>
     <string name="text_f14334788e02b975" formatted="false">"Wallet stack"</string>
     <string name="text_37d8db490c1ebf33" formatted="false">"What happened, or what would you like to see?"</string>
     <string name="text_eaf88324289db8ab" formatted="false">"What is shared?"</string>

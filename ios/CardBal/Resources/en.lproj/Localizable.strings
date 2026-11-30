@@ -987,6 +987,13 @@
 "Octopus" = "Octopus";
 "Octopus + %@" = "Octopus + %@";
 "Lingnan Pass" = "Lingnan Pass";
+"Suzhou Citizen Card" = "Suzhou Citizen Card";
+"Read with wallet PIN" = "Read with wallet PIN";
+"Wallet PIN" = "Wallet PIN";
+"Wallet PIN required" = "Wallet PIN required";
+"Wallet PIN blocked" = "Wallet PIN blocked";
+"Wallet PIN verification failed" = "Wallet PIN verification failed";
+"Enter your six-digit wallet PIN and scan the same card. An incorrect PIN can use a remaining attempt." = "Enter your six-digit wallet PIN and scan the same card. An incorrect PIN can use a remaining attempt.";
 "Guangzhou" = "Guangzhou";
 "SFI 4 bytes 10–13" = "SFI 4 bytes 10–13";
 "SFI 4 transaction with its original optional SFI 3 companion; operator IDs are not station codes." = "SFI 4 transaction with its original optional SFI 3 companion; operator IDs are not station codes.";

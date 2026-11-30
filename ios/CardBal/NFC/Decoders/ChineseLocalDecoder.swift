@@ -9,11 +9,11 @@ struct ChineseLocalDecoder: TransitCardDecoder {
         guard case .iso7816(let iso) = tag else { throw NFCTestError.unsupportedCard }
         ScanProgress.report(.balance)
         // Beijing's OC/PBOC names are not in Info.plist; Core NFC cannot select them.
-        let kinds: [ChineseLocalProtocol.Kind] = iso.selectsUnlistedApplications ? ChineseLocalProtocol.Kind.allCases : [.shenzhen, .wuhan, .lingnan]
+        let kinds: [ChineseLocalProtocol.Kind] = iso.selectsUnlistedApplications ? ChineseLocalProtocol.Kind.allCases : [.shenzhen, .wuhan, .lingnan, .suzhou]
         // Which applications answered, with their status words, for Settings › Troubleshooting.
         DebugLog.shared.log("China local", "Trying " + kinds.flatMap(\.aids).map(ChineseLocalProtocol.name).joined(separator: ", ")
                             + "; initial AID " + (iso.initialSelectedAID.isEmpty ? "none" : iso.initialSelectedAID))
-        guard let result = await ChineseLocalProtocol.read(kinds: kinds, log: { DebugLog.shared.log("China local", $0) }, exchange: { command in
+        guard let result = await ChineseLocalProtocol.read(kinds: kinds, log: { DebugLog.shared.log("China local", $0) }, suzhouPIN: ChineseLocalProtocol.suzhouPIN, exchange: { command in
             guard let apdu = CardAPDU(data: command) else { throw NFCTestError.unsupportedCard }
             return try await iso.sendCommand(apdu: apdu)
         }) else {
@@ -31,16 +31,17 @@ struct ChineseLocalDecoder: TransitCardDecoder {
         if let serial = result.serial { fields.append(ResultField(title: "Card Number", value: serial)) }
         if let date = result.issueDate { fields.append(ResultField(title: "Issue Date", value: date)) }
         if let date = result.expiryDate { fields.append(ResultField(title: "Expiry Date", value: date)) }
+        if result.balanceMinor == nil { fields.append(ResultField(title: "Balance", value: result.balanceAccess ?? "Unavailable")) }
         let records = result.records.map { TransitApplicationRecord(kind: .transaction, sfi: 0x18, index: $0.number, hex: $0.data.hexString) }
         var snapshot = TransitCardSnapshot(
             technology: "ISO7816", cardFamily: result.kind.family, identifierLabel: "UID", identifierValue: iso.identifier.hexString,
             rawIdentifierValue: iso.identifier.hexString, pmm: nil, systemCode: nil, selectedAID: result.aid,
-            balanceText: formatCurrency(amount: Decimal(result.balanceMinor) / 100, code: "CNY", fractionDigits: 2),
+            balanceText: result.balanceMinor.map { formatCurrency(amount: Decimal($0) / 100, code: "CNY", fractionDigits: 2) },
             balanceDetail: nil, realSerialNumber: result.serial, region: issuer?.card ?? result.kind.city, resultFields: fields,
             rawSections: [RawDataSection(title: "Application", fields: [
-                RawDataField(title: "AID", value: result.aid), RawDataField(title: "SELECT", value: result.selection.hexString),
-                RawDataField(title: "Balance", value: result.balance.hexString)
-            ] + (result.infoAID.map { aid in [RawDataField(title: "AID", value: aid),
+                RawDataField(title: "AID", value: result.aid), RawDataField(title: "SELECT", value: result.selection.hexString)
+            ] + (result.balance.map { [RawDataField(title: "Balance", value: $0.hexString)] } ?? [])
+              + (result.infoAID.map { aid in [RawDataField(title: "AID", value: aid),
                                               RawDataField(title: "SELECT", value: result.infoSelection?.hexString ?? "")] } ?? [])
             )] + result.files.map { RawDataSection(title: String(format: "SFI %02X", $0.sfi), fields: [RawDataField(title: "Payload", value: $0.data.hexString)]) },
             rawTransactions: records.map(\.hex), rawTransitHistory: [], scannedAt: scannedAt
@@ -71,7 +72,7 @@ struct ChineseLocalDecoder: TransitCardDecoder {
         return result
     }
     static func decodeRecord(data: Data, family: String? = nil) -> TransitTransaction? {
-        guard let history = ChineseLocalProtocol.history(data) else { return nil }
+        guard let history = ChineseLocalProtocol.history(data, kind: family.flatMap(ChineseLocalProtocol.Kind.from(family:))) else { return nil }
         let formatter = DateFormatter(); formatter.timeZone = TimeZone(identifier: "Asia/Shanghai"); formatter.dateFormat = "HH:mm:ss"
         var city: String?; var station: CityUnionStationDatabase.Station?
         switch family.flatMap(ChineseLocalProtocol.Kind.from(family:)) {

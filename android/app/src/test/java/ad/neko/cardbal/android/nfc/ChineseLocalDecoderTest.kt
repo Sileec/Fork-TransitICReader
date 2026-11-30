@@ -15,11 +15,64 @@ class ChineseLocalDecoderTest {
     private val success = "9000".hexToBytes()
     private val missing = "6A82".hexToBytes()
 
+    @Test fun suzhouRetainsPublicDetailsWhenPurseIsProtected() {
+        var info = "000000000000000000000001234567890123456720240101203012310000".hexToBytes()
+        var balance = "6982".hexToBytes()
+        fun read() = ChineseLocalDecoder.read("AABBCCDD", Instant.fromEpochSeconds(0)) { command ->
+            when (command.hexString()) {
+                "00A404000B535558494E2E444446303100" -> success
+                "00B0950000" -> info + success
+                "805C000104" -> balance
+                "00B201C417" -> "6982".hexToBytes()
+                else -> {
+                    assertEquals(0xA4, command[1].toInt() and 255)
+                    missing
+                }
+            }
+        }
+        val locked = read()!!
+        assertEquals("Suzhou Citizen Card", locked.cardFamily)
+        assertEquals("00012345678901234567", locked.realSerialNumber)
+        assertNull(locked.balanceText)
+        assertNull(locked.applications!!.single().balanceText)
+        assertTrue(locked.rawTransactions.isEmpty())
+        val fare = "0123000000FF0000FA0601020304050620260715083041".hexToBytes()
+        assertEquals(-250L, ChineseLocalDecoder.decodeRecord(fare, ChineseLocalProtocol.Kind.Suzhou)?.amount)
+        assertTrue(locked.resultFields.any { it.title == "Expiry Date" && it.value == "2030-12-31" })
+        balance = "000000009000".hexToBytes()
+        assertNotNull(read()!!.balanceText)
+        info = ByteArray(29)
+        balance = missing
+        assertNull(read())
+    }
+
     @Test fun balancesPreserveZeroFlagsAndSignedOverdrafts() {
         fixture.getValue("balances").jsonArray.forEach {
             val c = it.jsonObject
             assertEquals(c.toString(), c["minor"]!!.jsonPrimitive.longOrNull,
                 ChineseLocalProtocol.balanceMinor(c["hex"]!!.jsonPrimitive.content.hexToBytes()))
+        }
+    }
+
+    @Test fun suzhouExplicitVerificationIsSentOnceAndKeepsTheWalletSelected() {
+        for ((status, sameCard) in listOf("9000" to true, "63C2" to true, "6983" to true, "6C03" to true, "9000" to false)) {
+            var verified = false
+            var attempts = 0
+            val access = ChineseLocalProtocol.SuzhouPIN(ByteArray(30) { if (sameCard) 1 else 2 }, "017284".hexToBytes())
+            val result = ChineseLocalProtocol.read(access) { command ->
+                when (command.hexString()) {
+                    "00A404000B535558494E2E444446303100" -> { verified = false; success }
+                    "00B0950000" -> ByteArray(30) { 1 } + success
+                    "805C000104" -> (if (verified) "000001F49000" else "6982").hexToBytes()
+                    "0020000003017284" -> { attempts++; verified = status == "9000"; status.hexToBytes() }
+                    "00B201C417" -> if (verified) ByteArray(23) { 1 } + success else missing
+                    else -> missing
+                }
+            }!!
+            assertEquals(if (sameCard) 1 else 0, attempts)
+            assertEquals(if (verified) 500L else null, result.balanceMinor)
+            assertEquals(if (verified) 1 else 0, result.records.size)
+            if (status == "6983") assertEquals("Wallet PIN blocked", result.balanceAccess)
         }
     }
 
@@ -237,7 +290,7 @@ class ChineseLocalDecoderTest {
         assertNull(ChineseLocalProtocol.read { "000004D29001".hexToBytes() })
         var requests = 0
         assertNull(ChineseLocalProtocol.read { requests++; "6100".hexToBytes() })
-        assertTrue(requests <= 6 * 16)
+        assertTrue(requests <= ChineseLocalProtocol.Kind.entries.sumOf { it.aids.size } * 16)
         assertNull(ChineseLocalProtocol.read { command ->
             when (command[1].toInt() and 255) {
                 0xA4 -> if (command[2] == 4.toByte() && command[4] <= 4.toByte()) success else missing

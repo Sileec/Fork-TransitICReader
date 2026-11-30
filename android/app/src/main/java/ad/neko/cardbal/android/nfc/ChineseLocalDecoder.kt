@@ -12,12 +12,14 @@ import java.time.ZoneId
 
 /** Independent implementation of public PBOC wire facts. See docs/decoding/china-local.md. */
 internal object ChineseLocalProtocol {
+    class SuzhouPIN(val cardInfo: ByteArray, val digits: ByteArray)
     enum class Kind(val aids: List<String>, val family: String, val city: String) {
         // Specific names before Beijing's generic short ones.
         Shenzhen(listOf("5041592E535A54"), "Shenzhen Tong", "Shenzhen"),
         Wuhan(listOf("4150312E5748435443"), "Wuhan Tong", "Wuhan"),
         // The purse is PAY.TICL; PAY.APPY holds the card details (and is tried for the purse when TICL is absent).
         Lingnan(listOf(LINGNAN_PURSE_AID, LINGNAN_INFO_AID), "Lingnan Pass", "Guangzhou"),
+        Suzhou(listOf("535558494E2E4444463031"), "Suzhou Citizen Card", "Suzhou"),
         Beijing(listOf("4F43", "50424F43"), "Beijing Yikatong", "Beijing");
         companion object { fun from(family: String) = entries.firstOrNull { it.family.equals(family, true) } }
     }
@@ -41,12 +43,12 @@ internal object ChineseLocalProtocol {
     }
     data class File(val sfi: Int, val data: ByteArray)
     data class Record(val number: Int, val data: ByteArray)
-    data class Result(val kind: Kind, val aid: String, val selection: ByteArray, val balance: ByteArray, val balanceMinor: Long,
+    data class Result(val kind: Kind, val aid: String, val selection: ByteArray, val balance: ByteArray?, val balanceMinor: Long?,
         val serial: String?, val issueDate: String?, val expiryDate: String?, val files: List<File>, val records: List<Record>,
         /** Another application of the card that supplied its details (Lingnan Pass: PAY.APPY). */
         val infoAid: String? = null, val infoSelection: ByteArray? = null,
         /** Lingnan Pass issuer code; [lingnanIssuers] names the known ones. */
-        val issuer: Int? = null)
+        val issuer: Int? = null, val balanceAccess: String? = null)
     data class History(val date: Instant, val amountMinor: Long?, val type: Int, val terminal: String, val counter: Int)
 
     fun balanceMinor(bytes: ByteArray): Long? {
@@ -55,22 +57,25 @@ internal object ChineseLocalProtocol {
         val value = uint(bytes) and 0x7FFFFFFF
         return if (value and 0x40000000 == 0L) value else value - 0x80000000
     }
-    fun history(bytes: ByteArray): History? {
+    fun history(bytes: ByteArray, kind: Kind? = null): History? {
         if (bytes.size != 23) return null
         val date = bcdDate(bytes.copyOfRange(16, 23)) ?: return null
-        val amount = uint(bytes.copyOfRange(5, 9))
+        val amount = uint(bytes.copyOfRange(if (kind == Kind.Suzhou) 6 else 5, 9))
         if (amount > Int.MAX_VALUE) return null
         val type = bytes[9].toInt() and 255
         return History(date, when (type) { 2 -> amount; 6, 9 -> -amount; else -> null },
             type, bytes.copyOfRange(10, 16).hexString(), uint(bytes.copyOfRange(0, 2)).toInt())
     }
-    fun read(exchange: (ByteArray) -> ByteArray): Result? {
+    fun read(suzhouPIN: SuzhouPIN? = null, exchange: (ByteArray) -> ByteArray): Result? {
+        var status: Int? = null
         fun command(request: ByteArray): ByteArray? {
             var current = request; val output = ByteArrayOutputStream(); var corrected = false
             repeat(16) {
+                status = null
                 val response = runCatching { exchange(current) }.getOrNull() ?: return null
                 if (response.size < 2) return null
                 val sw1 = response[response.size - 2].toInt() and 255; val sw2 = response.last().toInt() and 255
+                status = (sw1 shl 8) or sw2
                 if (sw1 == 0x6C && !corrected) {
                     current = current.clone().also { it[it.lastIndex] = sw2.toByte() }; corrected = true
                 } else {
@@ -95,13 +100,34 @@ internal object ChineseLocalProtocol {
                 if (kind == Kind.Lingnan && aid == LINGNAN_INFO_AID && lingnanInfo == null) continue // Already tried above.
                 val selection = select(aid) ?: continue
                 var usesPurseDF = false
-                var balance = command("805C000204".hexToBytes())
+                val suzhouInfo = if (kind == Kind.Suzhou) command("00B0950000".hexToBytes()) else null
+                val balanceCommand = (if (kind == Kind.Suzhou) "805C000104" else "805C000204").hexToBytes()
+                var balance = command(balanceCommand)
+                if (kind == Kind.Suzhou && status == 0x6A86) {
+                    balanceCommand[3] = 2
+                    balance = command(balanceCommand)
+                }
+                var balanceAccess: String? = null
+                if (kind == Kind.Suzhou && status == 0x6982) {
+                    balanceAccess = "Wallet PIN required"
+                    if (suzhouPIN != null && suzhouPIN.digits.size == 3 && suzhouInfo?.size == 30 && suzhouInfo.contentEquals(suzhouPIN.cardInfo)) {
+                        val verification = runCatching { exchange("0020000003".hexToBytes() + suzhouPIN.digits) }.getOrNull()
+                        when (verification?.hexString()) {
+                            "9000" -> {
+                                balanceAccess = null
+                                balance = command(balanceCommand)
+                            }
+                            "6983", "63C0" -> balanceAccess = "Wallet PIN blocked"
+                            else -> balanceAccess = "Wallet PIN verification failed"
+                        }
+                    }
+                }
                 if (balance == null && kind == Kind.Beijing && command("00A4000002100100".hexToBytes()) != null) {
                     usesPurseDF = true
                     balance = command("805C000204".hexToBytes())
                 }
-                balance ?: continue
-                val minor = balanceMinor(balance) ?: continue
+                val minor = balance?.let(::balanceMinor)
+                if (minor == null && kind != Kind.Suzhou) continue
                 fun file(sfi: Int): ByteArray? {
                     select(aid)
                     command(byteArrayOf(0, 0xB0.toByte(), (0x80 or sfi).toByte(), 0, 0))?.let { return it }
@@ -114,20 +140,26 @@ internal object ChineseLocalProtocol {
                         return command(byteArrayOf(0, 0xB0.toByte(), (0x80 or sfi).toByte(), 0, 0))
                     return null
                 }
-                val infoSfi = when (kind) { Kind.Shenzhen, Kind.Lingnan -> 0x15; Kind.Wuhan -> 5; Kind.Beijing -> 4 }
+                val infoSfi = when (kind) { Kind.Beijing -> 4; Kind.Wuhan -> 5; else -> 0x15 }
                 val files = mutableListOf<File>()
-                val info = ((if (kind == Kind.Lingnan) lingnanInfo?.second else null) ?: file(infoSfi))?.also { files.add(File(infoSfi, it)) }
+                val info = when (kind) {
+                    Kind.Suzhou -> suzhouInfo
+                    Kind.Lingnan -> lingnanInfo?.second ?: file(infoSfi)
+                    else -> file(infoSfi)
+                }?.also { files.add(File(infoSfi, it)) }
+                if (kind == Kind.Suzhou && minor == null &&
+                    (info == null || info.size != 30 || info.none { it != 0.toByte() && it != 0xFF.toByte() })) continue
                 val serialFile = if (kind == Kind.Wuhan) file(10)?.also { files.add(File(10, it)) } else null
                 val validityFile = if (kind == Kind.Shenzhen) file(0x1A)?.also { files.add(File(0x1A, it)) } else null
                 val metadata = metadata(kind, info, serialFile, validityFile, selection)
                 // Short generic PBOC names require corroborating Beijing metadata.
                 if (kind == Kind.Beijing && (metadata.first == null || metadata.second == null || metadata.third == null)) continue
-                select(aid)
+                if (kind != Kind.Suzhou) select(aid)
                 if (usesPurseDF) command("00A4000002100100".hexToBytes())
                 val records = mutableListOf<Record>(); var recordP2 = 0xC4
                 for (number in 1..30) {
                     var payload = command(byteArrayOf(0, 0xB2.toByte(), number.toByte(), recordP2.toByte(), 23))
-                    if (number == 1 && payload == null) {
+                    if (number == 1 && payload == null && kind != Kind.Suzhou) {
                         for (path in listOf("10010018", "0018")) {
                             select(aid)
                             val bytes = path.hexToBytes()
@@ -143,9 +175,9 @@ internal object ChineseLocalProtocol {
                     records.add(Record(number, bytes))
                 }
                 val details = lingnanInfo?.takeIf { kind == Kind.Lingnan && aid != LINGNAN_INFO_AID }
-                return Result(kind, aid, selection, balance, minor, metadata.first, metadata.second, metadata.third, files, records,
+                return Result(kind, aid, selection, balance.takeIf { minor != null }, minor, metadata.first, metadata.second, metadata.third, files, records,
                     details?.let { LINGNAN_INFO_AID }, details?.first,
-                    info?.takeIf { kind == Kind.Lingnan && it.size > 49 }?.let { it[49].toInt() and 255 })
+                    info?.takeIf { kind == Kind.Lingnan && it.size > 49 }?.let { it[49].toInt() and 255 }, balanceAccess)
             }
         }
         return null
@@ -159,6 +191,7 @@ internal object ChineseLocalProtocol {
             return "${text.substring(0, 4)}-${text.substring(4, 6)}-${text.substring(6)}"
         }
         val serial = when (kind) {
+            Kind.Suzhou -> info?.takeIf { it.size == 30 }?.copyOfRange(10, 20)?.takeIf(::validSerial)?.hexString()?.takeIf { number -> number.all { it in '0'..'9' } }
             Kind.Shenzhen -> info?.takeIf { it.size >= 20 }?.copyOfRange(16, 20)?.takeIf(::validSerial)?.let {
                 val value = uint(it.reversedArray()); val sum = value.toString().sumOf { digit -> digit.digitToInt() }
                 "$value(${(10 - sum % 10) % 10})"
@@ -213,20 +246,23 @@ internal object ChineseLocalProtocol {
     private fun uint(bytes: ByteArray) = bytes.fold(0L) { value, byte -> (value shl 8) or (byte.toLong() and 255) }
 }
 
-class ChineseLocalDecoder : TransitCardDecoder {
+class ChineseLocalDecoder internal constructor(private val access: ChineseLocalProtocol.SuzhouPIN? = null) : TransitCardDecoder {
     override fun canDecode(tag: Tag) = IsoDep.get(tag) != null
     override fun decode(tag: Tag, scannedAt: Instant): TransitCardSnapshot? {
         val technology = IsoDep.get(tag) ?: return null
         return runCatching {
             technology.use { iso ->
                 iso.connect(); iso.timeout = 2500
-                read(tag.id.hexString(), scannedAt, iso::transceive)
+                read(tag.id.hexString(), scannedAt, access, iso::transceive)
             }
         }.getOrNull()
     }
     companion object {
-        internal fun read(uid: String, scannedAt: Instant, exchange: (ByteArray) -> ByteArray): TransitCardSnapshot? {
-            val result = ChineseLocalProtocol.read(exchange) ?: return null
+        internal fun read(uid: String, scannedAt: Instant, exchange: (ByteArray) -> ByteArray): TransitCardSnapshot? =
+            read(uid, scannedAt, null, exchange)
+
+        private fun read(uid: String, scannedAt: Instant, access: ChineseLocalProtocol.SuzhouPIN?, exchange: (ByteArray) -> ByteArray): TransitCardSnapshot? {
+            val result = ChineseLocalProtocol.read(access, exchange) ?: return null
             if (uid.isBlank() && result.serial == null) return null
             // A Lingnan Pass member card (羊城通, 广佛通, …) is named like a T-Union city card.
             val issuer = result.issuer?.let { ChineseLocalProtocol.lingnanIssuers[it] }
@@ -235,13 +271,14 @@ class ChineseLocalDecoder : TransitCardDecoder {
             result.serial?.let { fields.add(ResultField("Card Number", it)) }
             result.issueDate?.let { fields.add(ResultField("Issue Date", it)) }
             result.expiryDate?.let { fields.add(ResultField("Expiry Date", it)) }
+            if (result.balanceMinor == null) fields.add(ResultField("Balance", result.balanceAccess ?: "Unavailable"))
             val records = result.records.map { TransitApplicationRecord("transaction", 0x18, it.number, it.data.hexString()) }
             val snapshot = TransitCardSnapshot(
                 technology = "ISO7816", cardFamily = result.kind.family, identifierLabel = "UID", identifierValue = uid, rawIdentifierValue = uid,
-                selectedAID = result.aid, balanceText = formatCardMoney(result.balanceMinor, "CNY", 2),
+                selectedAID = result.aid, balanceText = result.balanceMinor?.let { formatCardMoney(it, "CNY", 2) },
                 realSerialNumber = result.serial, region = issuer?.first ?: result.kind.city, resultFields = fields,
                 rawSections = listOf(RawDataSection("Application", listOf(RawDataField("AID", result.aid),
-                    RawDataField("SELECT", result.selection.hexString()), RawDataField("Balance", result.balance.hexString())) +
+                    RawDataField("SELECT", result.selection.hexString())) + listOfNotNull(result.balance?.let { RawDataField("Balance", it.hexString()) }) +
                     (result.infoAid?.let { listOf(RawDataField("AID", it), RawDataField("SELECT", result.infoSelection?.hexString().orEmpty())) } ?: emptyList()))) +
                     result.files.map { RawDataSection("SFI %02X".format(it.sfi), listOf(RawDataField("Payload", it.data.hexString()))) },
                 rawTransactions = records.map { it.hex }, rawTransitHistory = emptyList(), scannedAt = scannedAt,
@@ -251,7 +288,7 @@ class ChineseLocalDecoder : TransitCardDecoder {
         /** [cityUnionStation] resolves a City Union ("5180…") or Lingnan Pass ("0100…") terminal to its station. */
         internal fun decodeRecord(bytes: ByteArray, kind: ChineseLocalProtocol.Kind? = null,
                          cityUnionStation: (String) -> StationDatabase.ChineseLocation? = { null }): TransitTransaction? {
-            val h = ChineseLocalProtocol.history(bytes) ?: return null
+            val h = ChineseLocalProtocol.history(bytes, kind) ?: return null
             val local = java.time.Instant.ofEpochSecond(h.date.epochSeconds).atZone(ZoneId.of("Asia/Shanghai"))
             val (city, station) = when (kind) {
                 // As Trip Reader does, a Shenzhen Tong terminal resolves like a Shenzhen City Union one: 5180 + its last four bytes.

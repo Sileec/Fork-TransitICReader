@@ -1,5 +1,7 @@
 # CardBal 2.7.8 for Mac
 
+- Scan a single-logo Suzhou Citizen Card to see its card number and validity dates. Choose **Read with wallet PIN** to read its protected balance and history.
+
 - T-money and EZL histories recognise more bus stops in Seoul, Incheon and Gyeonggi.
 - China T-Union histories show more station names in Chengdu, Hong Kong, Jinan, Nanning, Shenzhen and Wuhan.
 - Lingnan Pass histories recognise additional gates at Chen Clan Academy and Caihong Bridge in Guangzhou.

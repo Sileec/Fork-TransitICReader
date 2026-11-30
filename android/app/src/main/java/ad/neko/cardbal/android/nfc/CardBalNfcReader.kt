@@ -12,6 +12,8 @@ import ad.neko.cardbal.android.data.ClipperTransitCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Clock
+import ad.neko.cardbal.android.util.hexToBytes
+import java.util.concurrent.atomic.AtomicReference
 
 /** The iOS Developer Mode setting, with the same key and default. */
 object DeveloperModePreferences {
@@ -32,6 +34,7 @@ class CardBalNfcReader : ViewModel(), NfcAdapter.ReaderCallback {
     private val _status = MutableStateFlow("Ready to scan.")
     private val _isScanning = MutableStateFlow(false)
     private var readerModeEnabled = false
+    private val suzhouRescan = AtomicReference<ChineseLocalDecoder?>()
 
     val latestSnapshot: StateFlow<TransitCardSnapshot?> = _latestSnapshot
     val status: StateFlow<String> = _status
@@ -72,10 +75,23 @@ class CardBalNfcReader : ViewModel(), NfcAdapter.ReaderCallback {
     }
 
     fun stop(activity: Activity) {
+        suzhouRescan.set(null)
         NfcAdapter.getDefaultAdapter(activity)?.disableReaderMode(activity)
         _isScanning.value = false
         readerModeEnabled = false
         _status.value = "Ready to scan."
+    }
+
+    fun readSuzhouWithPIN(activity: Activity, cardInfo: String, pin: String) {
+        if (cardInfo.length != 60 || pin.length != 6 || pin.any { it !in '0'..'9' }) return
+        val decoder = ChineseLocalDecoder(ChineseLocalProtocol.SuzhouPIN(cardInfo.hexToBytes(), pin.hexToBytes()))
+        suzhouRescan.set(decoder)
+        start(activity)
+        if (!readerModeEnabled) {
+            suzhouRescan.compareAndSet(decoder, null)
+            return
+        }
+        android.os.Handler(activity.mainLooper).postDelayed({ suzhouRescan.compareAndSet(decoder, null) }, 60_000)
     }
 
     override fun onTagDiscovered(tag: Tag) {
@@ -83,7 +99,7 @@ class CardBalNfcReader : ViewModel(), NfcAdapter.ReaderCallback {
         DebugLog.log("Scan", "Tag detected: ${tag.techList.joinToString(", ") { it.substringAfterLast('.') }}, UID ${DebugLog.shortened(tag.id ?: ByteArray(0))}")
         val scannedAt=Clock.System.now()
         val declined=mutableListOf<String>()
-        val results=read(decoders) { decoder ->
+        val results=read(suzhouRescan.getAndSet(null)?.let { listOf(it) } ?: decoders) { decoder ->
             val name=decoder.javaClass.simpleName
             if(!decoder.canDecode(tag)) return@read null
             runCatching { decoder.decode(tag,scannedAt) }
